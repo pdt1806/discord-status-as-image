@@ -3,18 +3,18 @@
 
 <p align="center">Turn your Discord status into a simple, eye-catching image for easy sharing and display. With your username and just a few clicks, setting things up is quick and easy!</p>
 
-![Landing page](./frontend/public/images/disi-readme.png)
+<!-- ![Landing page](./frontend/public/images/disi-readme.png) -->
 
 ## What is Discord Status as Image?
 
-Discord Status as Image (DISI) is a web application that dynamically generates real-time, customizable images of a user's Discord status. It allows users to embed their live Discord activity (online status, custom status, currently playing) across the web in various formats including `.png` and embeddable `iframes`.
+Discord Status as Image (DISI) is a web application that dynamically generates real-time, customizable images of a user's Discord status. It allows users to embed their live Discord activity (online status, custom status, currently playing) across the web in various formats including `.png`, `.svg`, and embeddable `iframes`.
 
 ## Features
 
 - **Simple**: Just enter your Discord username and you're all set.
 - **Customizable**: Set your own banner (yes, even your own image), background color, etc. to make your status image unique.
 - **Live**: Your status image updates in real-time, so you don't have to worry about it being outdated.
-- **Multiple formats**: Deliver your status image in multiple formats, including .png and embeddable iframe.
+- **Multiple formats**: Deliver your status image in multiple formats, including `.png`, `.svg`, and embeddable `iframe`.
 - **Shareable**: Share your Discord profile and status image across different platforms with just a click of a button.
 
 ## How to get a Discord Status image?
@@ -69,7 +69,7 @@ The application now runs on `localhost:5173`.
 
 #### Docker Method
 
-Ensure `api/.env` contains the R2 configuration and `discord_worker/.env` contains `APP_ID` and `TOKEN` before starting Docker Compose from the `backend` directory. Compose starts the API on port 1911 and the Discord worker API on port 8010, and allocates 1 GB of shared memory for Chromium.
+Ensure `api/.env` contains the R2 configuration and `discord_worker/.env` contains `APP_ID` and `TOKEN` before starting Docker Compose from the `backend` directory. Compose starts the API on port 1911 and the Discord worker API on port 8010.
 
 Run these commands from the `backend` directory. For local development with hot reload:
 
@@ -96,10 +96,10 @@ make stop
   - [Vite](https://vite.dev/)
   - [Mantine](https://mantine.dev/)
 - Backend API (see [`/backend/api`](https://github.com/pdt1806/discord-status-as-image/tree/main/backend/api))
-  - [Node.js](https://nodejs.org/)
   - [Bun](https://bun.sh/)
   - [Express](https://expressjs.com/)
-  - [Playwright](https://playwright.dev/)
+  - [Satori](https://github.com/vercel/satori)
+  - [Resvg](https://github.com/yisibl/resvg-js)
 - Discord Worker (see [`/backend/discord_worker`](https://github.com/pdt1806/discord-status-as-image/tree/main/backend/discord_worker))
   - [discord.py](https://discordpy.readthedocs.io/en/latest/)
   - [Uvicorn](https://www.uvicorn.org/)

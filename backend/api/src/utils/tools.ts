@@ -1,5 +1,4 @@
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { Request } from "express";
 import { customAlphabet } from "nanoid";
 import { lowercase_and_number } from "./const";
 
@@ -37,24 +36,12 @@ export const logTimestamp = (
   type: string,
   format: string,
   id: string,
-  browserTime: number,
+  renderTime: number,
 ) => {
   const timestamp = new Date().toLocaleString("en-GB", {
     hour12: false,
   });
-  console.log(`[${timestamp}] ${id}, ${type}, ${format}, ${browserTime}ms`);
-};
-
-export const joinedParams = (req: Request) => {
-  const forwardedParams = new URLSearchParams();
-  Object.entries(req.query).forEach(([key, value]) => {
-    if (Array.isArray(value)) {
-      value.forEach((item) => forwardedParams.append(key, String(item)));
-    } else if (value !== undefined) {
-      forwardedParams.append(key, String(value));
-    }
-  });
-  return forwardedParams.toString();
+  console.log(`[${timestamp}] ${id}, ${type}, ${format}, ${renderTime}ms`);
 };
 
 export type FolderName = "banners" | "other";

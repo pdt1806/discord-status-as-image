@@ -1,12 +1,13 @@
-FROM mcr.microsoft.com/playwright:v1.62.1-jammy
-WORKDIR /app
+FROM oven/bun:1.4.2-slim
+WORKDIR /repo/backend/api
 
-RUN npm install --global bun@1.4.2
+COPY backend/api/package.json backend/api/bun.lock ./
+RUN bun install --frozen-lockfile \
+  && mkdir -p /repo/frontend \
+  && ln -s /repo/backend/api/node_modules /repo/frontend/node_modules
 
-COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
-
-COPY . ./
+COPY frontend/src/cards /repo/frontend/src/cards
+COPY backend/api ./
 
 EXPOSE 1911
 

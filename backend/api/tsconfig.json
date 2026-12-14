@@ -5,7 +5,10 @@
     "ignoreDeprecations": "6.0",
     "moduleResolution": "node",
     "esModuleInterop": true,
+    "jsx": "react-jsx",
     "strict": true,
-    "skipLibCheck": true
-  }
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src", "../../frontend/src/cards"]
 }

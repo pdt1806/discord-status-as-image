@@ -12,34 +12,23 @@
       rel="stylesheet"
     />
     <script>
-      function createLink(href) {
+      const urlParams = new URLSearchParams(window.location.search);
+      const slug = window.location.pathname.split("/").pop();
+
+      if (slug === "largecard" && urlParams.has("bannerImage")) {
         const link = document.createElement("link");
         link.rel = "preload";
         link.as = "image";
         link.fetchPriority = "high";
-        link.href = href;
+        link.href = urlParams.get("bannerImage");
         link.crossOrigin = "anonymous";
         document.head.appendChild(link);
       }
-
-      const urlParams = new URLSearchParams(window.location.search);
-      const slug = window.location.pathname.split("/").pop();
-
-      if (["smallcard", "largecard"].includes(slug))
-        createLink(`${window.location.origin}/images/avatar_overlay.svg`);
-      if (slug === "largecard") {
-        createLink(`${window.location.origin}/images/banner_overlay.svg`);
-        if (urlParams.has("bannerImage"))
-          createLink(urlParams.get("bannerImage"));
-      }
-      if (urlParams.has("discordLabel"))
-        createLink(`${window.location.origin}/images/discord-label.svg`);
-      if (urlParams.has("created") && slug === "smallcard")
-        createLink(`${window.location.origin}/images/discord.svg`);
     </script>
     <base href="/" />
     <meta charset="UTF-8" />
     <link rel="canonical" href="https://disi.fyi" />
+    <link rel="icon" type="image/png" href="/images/disi-logo-circle.png" />
     <meta
       name="viewport"
       content="minimum-scale=1, initial-scale=1, width=device-width, user-scalable=no"

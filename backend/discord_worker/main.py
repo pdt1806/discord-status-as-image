@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import os
 from contextlib import asynccontextmanager
 
@@ -11,7 +12,7 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
-from utils import get_activity_and_mood, get_app_icon_url
+from utils import get_activities_and_mood, get_app_icon_url
 
 # ------------------ #
 
@@ -43,12 +44,28 @@ app.add_middleware(
         ).split(",")
         if origin.strip()
     ],
+    allow_origin_regex=os.environ.get(
+        "DISI_CORS_ORIGIN_REGEX",
+        r"^https://([a-z0-9-]+\.)?disi\.fyi$",
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-limiter = Limiter(key_func=get_remote_address)
+
+def get_client_ip(request: Request) -> str:
+    """Resolve the real client IP behind Cloudflare Tunnel / reverse proxies."""
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip:
+        return cf_ip.strip()
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        return forwarded_for.split(",")[0].strip()
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=get_client_ip)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -76,8 +93,23 @@ def home():
     return {"message": "API of Refiner Discord Bot"}
 
 
+def is_internal_request(request: Request) -> bool:
+    """Exempt direct internal Docker/loopback calls (e.g. from backend API)
+    from the per-IP public rate limit while still limiting proxied public traffic."""
+    if request.headers.get("x-forwarded-for") or request.headers.get(
+        "cf-connecting-ip"
+    ):
+        return False
+    host = request.client.host if request.client else ""
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return False
+
+
 @app.get("/user/{id}")
-@limiter.limit("60/minute")
+@limiter.limit("60/minute", exempt_when=is_internal_request)
 async def get_user_info(
     request: Request, id: str, full: str = "false", extend: str = ""
 ):
@@ -94,7 +126,7 @@ async def get_user_info(
     if not member_short:
         raise HTTPException(status_code=404, detail="User not found in the server.")
 
-    activity, mood = get_activity_and_mood(member_short.activities)
+    activities, mood = get_activities_and_mood(member_short.activities)
 
     primary_guild = (
         {
@@ -148,7 +180,8 @@ async def get_user_info(
             )
 
         if "activity" in extended_keys:
-            user_info["activity"] = activity
+            user_info["activities"] = activities
+            user_info["activity"] = activities[0] if activities else None
 
         if full_required:
             # The followings require full data (which means longer time, about 150-200ms):

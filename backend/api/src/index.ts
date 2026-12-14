@@ -1,57 +1,40 @@
 import cors, { CorsOptions } from "cors";
 import express, { Request, Response } from "express";
 import { LRUCache } from "lru-cache";
-import playwright, { Browser, Page } from "playwright";
-import { debugging, minimal_args, origins, web as root } from "./utils/const";
 import {
-  base64toFile,
-  joinedParams,
-  logTimestamp,
-  uploadImageToR2,
-} from "./utils/tools";
+  buildRefinerQuery,
+  parseLargeCardParams,
+  parseSmallCardParams,
+  type RefinerResponse,
+} from "../../../frontend/src/cards";
+import {
+  renderLargeCardSvg,
+  renderSmallCardSvg,
+  renderSvgToPng,
+} from "./renderers/cards";
+import { debugging, origins, r2PublicUrl, refinerAPI } from "./utils/const";
+import { base64toFile, logTimestamp, uploadImageToR2 } from "./utils/tools";
 
 // ----------------------------------------------
 
 const app = express();
 
-const MAX_CONCURRENT_PAGES = 10;
-
-type CachedPage = {
-  page: Page;
-  activeRequests: number;
-  evicted: boolean;
-  closed: boolean;
-};
-
-const closeEvictedPage = (entry: CachedPage) => {
-  if (!entry.evicted || entry.activeRequests > 0 || entry.closed) return;
-
-  entry.closed = true;
-  void entry.page
-    .context()
-    .close()
-    .catch((error) => console.error("Failed to close an evicted page", error));
-};
-
-const disposePage = (entry: CachedPage) => {
-  entry.evicted = true;
-  closeEvictedPage(entry);
-};
-
-const smallPages = new LRUCache<string, CachedPage>({
-  // cap by number of tabs
-  max: MAX_CONCURRENT_PAGES,
-  dispose: disposePage,
-});
-
-const largePages = new LRUCache<string, CachedPage>({
-  // cap by number of tabs
-  max: MAX_CONCURRENT_PAGES,
-  dispose: disposePage,
-});
-
 // ----------------------------------------------
 // express
+
+const originMatchers = origins.map((pattern) => {
+  if (!pattern.includes("*")) {
+    return (origin: string) => origin === pattern;
+  }
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replaceAll("*", "[a-z0-9-]+");
+  const regex = new RegExp(`^${escaped}$`, "i");
+  return (origin: string) => regex.test(origin);
+});
+
+const isAllowedOrigin = (origin: string) =>
+  originMatchers.some((match) => match(origin));
 
 const corsOptions: CorsOptions = {
   origin: (
@@ -61,8 +44,8 @@ const corsOptions: CorsOptions = {
     // direct URL access
     if (!origin) return callback(null, true);
 
-    // from prod frontend or when debugging
-    if (origins.includes(origin) || debugging) return callback(null, true);
+    // from prod/preview frontend or when debugging
+    if (isAllowedOrigin(origin) || debugging) return callback(null, true);
 
     callback(new Error("Not allowed by CORS"));
   },
@@ -93,166 +76,157 @@ app.get("/", (_: Request, res: Response) => {
 });
 
 // ----------------------------------------------
-// playwright
+// refiner helper
 
-let browser: Browser;
+type RefinerFetchResult =
+  | { ok: true; user: RefinerResponse }
+  | { ok: false; status: number; message: string };
 
-await (async () => {
-  browser = await playwright.chromium.launch({
-    headless: true,
-    args: minimal_args,
-  });
-})().catch((error) => {
-  console.error(error);
-  process.exit(1);
+const refinerUserCache = new LRUCache<string, RefinerFetchResult>({
+  max: 500,
+  ttl: 5000, // 5s cache to absorb bursts without stale status
 });
 
-const selectPage = async (
+const inFlightRefinerRequests = new Map<string, Promise<RefinerFetchResult>>();
+
+async function fetchRefinerUser(
   id: string,
-  url: string,
-  type: string,
-): Promise<[Page, boolean, () => void]> => {
-  const reference = type === "small" ? smallPages : largePages;
-  // get cached page by url instead of just id, allowing multiple pages of the same id
-  const cachedPage = reference.get(url);
-  if (cachedPage) {
-    cachedPage.activeRequests += 1;
-    return [
-      cachedPage.page,
-      false,
-      () => {
-        cachedPage.activeRequests -= 1;
-        closeEvictedPage(cachedPage);
-      },
-    ];
-  }
+  flags: {
+    wantAccentColor?: boolean;
+    wantBannerImage?: boolean;
+    avatarDecoration?: boolean;
+    primaryGuild?: boolean;
+    activity?: boolean;
+  },
+): Promise<RefinerFetchResult> {
+  const query = buildRefinerQuery(flags);
+  const cacheKey = `${id}?${query.toString()}`;
 
-  const context = await browser.newContext();
+  const cached = refinerUserCache.get(cacheKey);
+  if (cached) return cached;
 
-  await context.addInitScript(() => {
-    window.__PLAYWRIGHT_SERVER__ = true;
-  });
+  const existing = inFlightRefinerRequests.get(cacheKey);
+  if (existing) return existing;
 
-  const page = await context.newPage();
+  const requestPromise = (async (): Promise<RefinerFetchResult> => {
+    const refinerUrl = new URL(
+      `/user/${encodeURIComponent(id)}${query.size ? `?${query}` : ""}`,
+      refinerAPI,
+    );
 
-  type === "small" &&
-    (await page.setViewportSize({ width: 1350, height: 450 }));
-
-  const entry: CachedPage = {
-    page,
-    activeRequests: 1,
-    evicted: false,
-    closed: false,
-  };
-  reference.set(url, entry);
-
-  return [
-    page,
-    true,
-    () => {
-      entry.activeRequests -= 1;
-      closeEvictedPage(entry);
-    },
-  ];
-};
-
-const waitForImgs = async (page: Page, link: string) => {
-  await page.locator("#avatar").waitFor({ state: "visible" });
-
-  if (link.includes("largecard"))
-    // verify the path before checking the params
-    (link.includes("bannerID") || link.includes("bannerImage")) &&
-      (await page.locator("#banner").waitFor({ state: "visible" }));
-
-  await page.waitForFunction(() => {
-    const images = Array.from(document.querySelectorAll("img"));
-
-    return images.every((img) => img.complete && img.naturalWidth > 0);
-  });
-};
-
-const processPage = async (page: Page, firstTime: boolean, link: string) => {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-
-  await Promise.race([
-    (async () => {
-      firstTime
-        ? await page.goto(link)
-        : await page.evaluate(
-            async () =>
-              window.refreshDiscordStatus &&
-              (await window.refreshDiscordStatus()),
-          );
-      await waitForImgs(page, link);
-    })(),
-    new Promise<void>((resolve) => {
-      timeout = setTimeout(resolve, 3000); // abort all waiting after 3 seconds
-    }),
-  ]);
-
-  if (timeout) clearTimeout(timeout);
-};
-
-// ----------------------------------------------
-// main logic
-
-const processCard = async (
-  req: Request,
-  res: Response,
-  type: "small" | "large",
-) => {
-  let finishPageRequest: (() => void) | undefined;
-
-  try {
-    const startTime = performance.now();
-
-    const id: string = String(req.params.id);
-    if (!id) {
-      res.status(400).send("Bad Request");
-      return null;
+    const response = await fetch(refinerUrl, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 404) {
+      const notFound: RefinerFetchResult = {
+        ok: false,
+        status: 404,
+        message: "User not found",
+      };
+      refinerUserCache.set(cacheKey, notFound, { ttl: 3000 });
+      return notFound;
+    }
+    if (!response.ok) {
+      console.error(`Refiner API returned ${response.status} for ${id}`);
+      return {
+        ok: false,
+        status: 502,
+        message: "Failed to fetch Discord status",
+      };
     }
 
-    const frontendLink = `${root}/${type}card?id=${id}&${joinedParams(req)}`;
+    const user = (await response.json()) as RefinerResponse;
+    const result: RefinerFetchResult = { ok: true, user };
+    refinerUserCache.set(cacheKey, result);
+    return result;
+  })().finally(() => {
+    inFlightRefinerRequests.delete(cacheKey);
+  });
 
-    const [page, firstTime, finishRequest] = await selectPage(
-      id,
-      frontendLink,
-      type,
-    );
-    finishPageRequest = finishRequest;
+  inFlightRefinerRequests.set(cacheKey, requestPromise);
+  return requestPromise;
+}
 
-    await processPage(page, firstTime, frontendLink);
+// ----------------------------------------------
+// card routes
 
-    const screenshotBuffer = await page
-      .locator(`#disi-${type}-card`)
-      .screenshot({ type: "png", animations: "disabled" });
+const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
-    res.set("Content-Type", "image/png");
-    res.send(screenshotBuffer);
+const handleSmallCard =
+  (format: "svg" | "png") => async (req: Request, res: Response) => {
+    const startTime = performance.now();
+    const id = String(req.params.id || "");
+    if (!DISCORD_SNOWFLAKE_RE.test(id)) {
+      res.status(404).send("User not found");
+      return;
+    }
 
-    const totalTime = Math.round(performance.now() - startTime);
+    try {
+      const params = parseSmallCardParams(req.query, id);
+      const result = await fetchRefinerUser(id, params);
+      if (!result.ok) {
+        res.status(result.status).send(result.message);
+        return;
+      }
 
-    logTimestamp(type, "png", id, totalTime);
-  } catch (error) {
-    console.error(error);
-    res.status(500).send("Internal Server Error");
-  } finally {
-    finishPageRequest?.();
-  }
-};
+      const svg = await renderSmallCardSvg(result.user, params);
+      if (format === "svg") {
+        res.set("Content-Type", "image/svg+xml");
+        res.send(svg);
+      } else {
+        const png = renderSvgToPng(svg);
+        res.set("Content-Type", "image/png");
+        res.send(png);
+      }
+
+      logTimestamp("small", format, id, Math.round(performance.now() - startTime));
+    } catch (error) {
+      console.error(error);
+      res.status(500).send("Internal Server Error");
+    }
+  };
+
+const handleLargeCard =
+  (format: "svg" | "png") => async (req: Request, res: Response) => {
+    const startTime = performance.now();
+    const id = String(req.params.id || "");
+    if (!DISCORD_SNOWFLAKE_RE.test(id)) {
+      res.status(404).send("User not found");
+      return;
+    }
+
+    try {
+      const params = parseLargeCardParams(req.query, id);
+      const result = await fetchRefinerUser(id, params);
+      if (!result.ok) {
+        res.status(result.status).send(result.message);
+        return;
+      }
+
+      const svg = await renderLargeCardSvg(result.user, params, r2PublicUrl);
+      if (format === "svg") {
+        res.set("Content-Type", "image/svg+xml");
+        res.send(svg);
+      } else {
+        const png = renderSvgToPng(svg);
+        res.set("Content-Type", "image/png");
+        res.send(png);
+      }
+
+      logTimestamp("large", format, id, Math.round(performance.now() - startTime));
+    } catch (error) {
+      console.error(error);
+      res.status(500).send("Internal Server Error");
+    }
+  };
 
 // ----------------------------------------------
 // api endpoints
 
-app.get(
-  "/smallcard/:id",
-  async (req: Request, res: Response) => await processCard(req, res, "small"),
-);
-
-app.get(
-  "/largecard/:id",
-  async (req: Request, res: Response) => await processCard(req, res, "large"),
-);
+app.get("/smallcard_svg/:id", handleSmallCard("svg"));
+app.get("/smallcard/:id", handleSmallCard("png"));
+app.get("/largecard_svg/:id", handleLargeCard("svg"));
+app.get("/largecard/:id", handleLargeCard("png"));
 
 app.post("/banners", async (req, res) => {
   try {
