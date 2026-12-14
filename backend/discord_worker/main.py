@@ -137,14 +137,13 @@ async def get_user_info(
         else None
     )
 
-    if "activity" in extended_keys:
-        for act in activities:
-            if (
-                act["type"] == "playing"
-                and not act.get("assets")
-                and act.get("application_id")
-            ):
-                act["app_icon"] = await get_app_icon_url(bot, act["application_id"])
+    if activity and activity["type"] == "playing" and not activity["assets"]:
+        try:
+            activity["app_icon"] = await get_app_icon_url(
+                bot, str(activity["application_id"])
+            )
+        except Exception:  # noqa: BLE001
+            activity["app_icon"] = None
 
     try:
         user_info = {
