@@ -22,6 +22,20 @@ const app = express();
 // ----------------------------------------------
 // express
 
+const originMatchers = origins.map((pattern) => {
+  if (!pattern.includes("*")) {
+    return (origin: string) => origin === pattern;
+  }
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replaceAll("*", "[a-z0-9-]+");
+  const regex = new RegExp(`^${escaped}$`, "i");
+  return (origin: string) => regex.test(origin);
+});
+
+const isAllowedOrigin = (origin: string) =>
+  originMatchers.some((match) => match(origin));
+
 const corsOptions: CorsOptions = {
   origin: (
     origin: string | undefined,
@@ -30,8 +44,8 @@ const corsOptions: CorsOptions = {
     // direct URL access
     if (!origin) return callback(null, true);
 
-    // from prod frontend or when debugging
-    if (origins.includes(origin) || debugging) return callback(null, true);
+    // from prod/preview frontend or when debugging
+    if (isAllowedOrigin(origin) || debugging) return callback(null, true);
 
     callback(new Error("Not allowed by CORS"));
   },

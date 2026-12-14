@@ -11,7 +11,7 @@ export const r2PublicUrl =
 
 export const origins = (
   process.env.DISI_CORS_ORIGINS ??
-  "https://disi.bennynguyen.dev,https://disi.fyi"
+  "https://disi.bennynguyen.dev,https://disi.fyi,https://*.disi.fyi"
 )
   .split(",")
   .map((origin) => origin.trim())

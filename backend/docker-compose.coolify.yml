@@ -1,0 +1,30 @@
+services:
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_REFINER_API: ${VITE_REFINER_API:-https://refiner-api.bennynguyen.dev}
+        VITE_DISI_API: https://${SERVICE_FQDN_API}
+        VITE_WEB: https://${SERVICE_FQDN_FRONTEND}
+        VITE_R2_BUCKET: ${VITE_R2_BUCKET:-https://r2.disi.fyi}
+    expose:
+      - "80"
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/api/Dockerfile
+    expose:
+      - "1911"
+    environment:
+      NODE_ENV: production
+      DISI_REFINER_API: ${DISI_REFINER_API:-https://refiner-api.bennynguyen.dev}
+      DISI_CORS_ORIGINS: ${DISI_CORS_ORIGINS:-https://disi.bennynguyen.dev,https://disi.fyi,https://*.disi.fyi}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-https://r2.disi.fyi}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
+    restart: unless-stopped

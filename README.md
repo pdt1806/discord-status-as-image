@@ -3,7 +3,7 @@
 
 <p align="center">Turn your Discord status into a simple, eye-catching image for easy sharing and display. With your username and just a few clicks, setting things up is quick and easy!</p>
 
-![Landing page](./frontend/public/images/disi-readme.png)
+<!-- ![Landing page](./frontend/public/images/disi-readme.png) -->
 
 ## What is Discord Status as Image?
 
