@@ -1,7 +1,7 @@
 services:
   frontend:
     build:
-      context: ..
+      context: .
       dockerfile: frontend/Dockerfile
       args:
         VITE_REFINER_API: ${VITE_REFINER_API:-https://refiner-api.bennynguyen.dev}
@@ -14,7 +14,7 @@ services:
 
   api:
     build:
-      context: ..
+      context: .
       dockerfile: backend/api/Dockerfile
     expose:
       - "1911"
