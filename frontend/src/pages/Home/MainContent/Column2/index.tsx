@@ -372,7 +372,7 @@ const MainContentColumn2 = () => {
               autosize
               {...form.getInputProps("aboutMe")}
               placeholder={
-                "Write something about yourself.\n\nMax number of characters per line: 53\nMax number of lines: 5"
+                "Write something about yourself.\n\nMax number of characters per line: 48\nMax number of lines: 5"
               }
               onChange={(e) => {
                 form.setValues({

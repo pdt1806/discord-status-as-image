@@ -3,11 +3,12 @@ services:
     command: ["sh", "-c", "bun install --frozen-lockfile && bun run dev"]
     environment:
       NODE_ENV: development
-      DISI_WEB_URL_DEVELOPMENT: http://host.docker.internal:5173
       DISI_REFINER_API: http://discord-worker:8010
+      R2_PUBLIC_URL: https://r2.disi.fyi
     volumes:
-      - ./api:/app
-      - /app/node_modules
+      - ./api:/repo/backend/api
+      - /repo/backend/api/node_modules
+      - ../frontend/src/cards:/repo/frontend/src/cards:ro
 
   discord-worker:
     environment:

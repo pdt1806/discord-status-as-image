@@ -1,22 +1,144 @@
 /* eslint-disable react/no-unescaped-entities */
 import {
   Box,
+  Button,
   Code,
-  Combobox,
   Divider,
   Image,
-  Input,
-  InputBase,
   Loader,
+  Menu,
   Table,
   Text,
   Title,
-  useCombobox,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
+import {
+  IconChevronDown,
+  IconCode,
+  IconExternalLink,
+  IconLink,
+  IconMarkdown,
+  IconPhoto,
+  IconVector,
+} from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useDISIStore } from "../../../../stores/UseDISIStore";
-import { web } from "../../../../utils/const";
+import { disiAPI, web } from "../../../../utils/const";
+
+type CardActionMenuProps = {
+  type: "small" | "large";
+  label: string;
+  userID: string;
+  pngLink: string;
+  tail: string;
+  imgHeight?: string;
+  iframeHeight: string;
+  onCopy: (text: string) => void;
+};
+
+const CardActionMenu = ({
+  type,
+  label,
+  userID,
+  pngLink,
+  tail,
+  imgHeight,
+  iframeHeight,
+  onCopy,
+}: CardActionMenuProps) => {
+  const svgLink = `${disiAPI}/${type}card_svg/${userID}?${tail}`;
+  const livePath = `/${type}card?id=${userID}${tail}`;
+  const imgHeightAttr = imgHeight ? ` height="${imgHeight}"` : "";
+
+  const formatSubmenus = [
+    {
+      format: "PNG",
+      url: pngLink,
+      icon: <IconPhoto size={16} />,
+    },
+    {
+      format: "SVG",
+      url: svgLink,
+      icon: <IconVector size={16} />,
+    },
+  ];
+
+  return (
+    <Menu width={220} position="bottom-start">
+      <Menu.Target>
+        <Button
+          variant="default"
+          w="fit-content"
+          rightSection={<IconChevronDown size={16} />}
+          mt="md"
+        >
+          {label}
+        </Button>
+      </Menu.Target>
+
+      <Menu.Dropdown>
+        <Menu.Label>Static image</Menu.Label>
+        {formatSubmenus.map(({ format, url, icon }) => (
+          <Menu.Sub key={format}>
+            <Menu.Sub.Target>
+              <Menu.Sub.Item leftSection={icon}>
+                {`Copy ${format}`}
+              </Menu.Sub.Item>
+            </Menu.Sub.Target>
+            <Menu.Sub.Dropdown>
+              <Menu.Item
+                leftSection={<IconLink size={16} />}
+                onClick={() => onCopy(url)}
+              >
+                Image URL
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconCode size={16} />}
+                onClick={() =>
+                  onCopy(
+                    `<a href="https://discord.com/users/${userID}" target="_blank"><img width="300px"${imgHeightAttr} src="${url}"></img></a>`,
+                  )
+                }
+              >
+                Anchor tag (HTML)
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconMarkdown size={16} />}
+                onClick={() =>
+                  onCopy(
+                    `[![My Discord](${url})](https://discord.com/users/${userID})`,
+                  )
+                }
+              >
+                Markdown
+              </Menu.Item>
+            </Menu.Sub.Dropdown>
+          </Menu.Sub>
+        ))}
+
+        <Menu.Divider />
+        <Menu.Label>Live card</Menu.Label>
+        <Menu.Item
+          leftSection={<IconCode size={16} />}
+          onClick={() =>
+            onCopy(
+              `<iframe src="${web}${livePath}" name="disi-${type}-card" height="${iframeHeight}" width="300px"></iframe>`,
+            )
+          }
+        >
+          Copy iframe
+        </Menu.Item>
+        <Menu.Item
+          color="blue"
+          leftSection={<IconExternalLink size={16} />}
+          onClick={() => window.open(livePath, "_blank")}
+        >
+          View live card
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+};
 
 const MainContentColumn3 = () => {
   const smallCardLink = useDISIStore((state) => state.smallCardLink);
@@ -27,7 +149,8 @@ const MainContentColumn3 = () => {
   const wantLargeCard = useDISIStore((state) => state.wantLargeCard);
   const customBannerMode = useDISIStore((state) => state.customBannerMode);
 
-  const copiedNotification = () => {
+  const copyText = (text: string) => {
+    navigator.clipboard.writeText(text);
     notifications.show({
       title: "Copied!",
       message: "Copied to clipboard",
@@ -36,135 +159,6 @@ const MainContentColumn3 = () => {
       autoClose: 2000,
     });
   };
-
-  const comboboxForSmallCard = useCombobox({
-    onDropdownClose: () => comboboxForSmallCard.resetSelectedOption(),
-  });
-
-  const comboboxForLargeCard = useCombobox({
-    onDropdownClose: () => comboboxForLargeCard.resetSelectedOption(),
-  });
-
-  const [smallCardValue, setSmallCardValue] = useState<string | null>(null);
-  const [largeCardValue, setLargeCardValue] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSmallCardValue(null);
-    setLargeCardValue(null);
-  }, [smallTail, largeTail]);
-
-  const smallCardOptions = [
-    {
-      value: "🔗 Copy Image URL (.png)",
-      execute: () => {
-        navigator.clipboard.writeText(smallCardLink);
-        copiedNotification();
-      },
-    },
-    {
-      value: "🔗 Copy Anchor tag (.png)",
-      execute: () => {
-        navigator.clipboard.writeText(
-          `<a href="https://discord.com/users/${userID}" target="_blank"><img width="300px" height="100px" src="${smallCardLink}"></img></a>`,
-        );
-        copiedNotification();
-      },
-    },
-    // {
-    //   value: '🔗 Copy Image URL (.svg)',
-    //   execute: () => {
-    //     navigator.clipboard.writeText(`${disiAPI}/smallcard_svg/${userID}?${smallTail}`);
-    //     copiedNotification();
-    //   },
-    // },
-    // {
-    //   value: '🔗 Copy Markdown (.svg)',
-    //   execute: () => {
-    //     navigator.clipboard.writeText(
-    //       `[![My Discord](${disiAPI}/smallcard_svg/${userID}?${smallTail})](https://discord.com/users/${userID})`
-    //     );
-    //     copiedNotification();
-    //   },
-    // },
-    {
-      value: "🔗 Copy iframe (live card)",
-      execute: () => {
-        navigator.clipboard.writeText(
-          `<iframe src="${web}/smallcard?id=${userID}${smallTail}" name="disi-small-card" height="100px" width="300px"></iframe>`,
-        );
-        copiedNotification();
-      },
-    },
-    {
-      value: "🌐 View live card",
-      execute: () => {
-        window.open(`/smallcard?id=${userID}${smallTail}`, "_blank");
-      },
-    },
-  ];
-
-  const smallCardComboboxOptions = smallCardOptions.map((option) => (
-    <Combobox.Option
-      value={option.value}
-      key={option.value}
-      onClick={option.execute}
-    >
-      {option.value}
-    </Combobox.Option>
-  ));
-
-  const largeCardOptions = [
-    {
-      value: "🔗 Copy Image URL (.png)",
-      execute: () => {
-        navigator.clipboard.writeText(largeCardLink);
-        copiedNotification();
-      },
-    },
-    {
-      value: "🔗 Copy Anchor tag (.png)",
-      execute: () => {
-        navigator.clipboard.writeText(
-          `<a href="https://discord.com/users/${userID}" target="_blank"><img width="300px" src="${largeCardLink}"></img></a>`,
-        );
-        copiedNotification();
-      },
-    },
-    {
-      value: "🔗 Copy iframe (live card)",
-      execute: () => {
-        navigator.clipboard.writeText(
-          `<iframe src="${web}/largecard?id=${userID}${largeTail}" name="disi-large-card" height="219.7px" width="300px"></iframe>`,
-        );
-        copiedNotification();
-      },
-    },
-    {
-      value: "🌐 View live card",
-      execute: () => {
-        window.open(`/largecard?id=${userID}${largeTail}`, "_blank");
-      },
-    },
-    // {
-    //   value: '🔗 Copy Image URL (.svg) - Unsupported',
-    //   execute: () => {},
-    // },
-    // {
-    //   value: '🔗 Copy Markdown (.svg) - Unsupported',
-    //   execute: () => {},
-    // },
-  ];
-
-  const largeCardComboboxOptions = largeCardOptions.map((option) => (
-    <Combobox.Option
-      value={option.value}
-      key={option.value}
-      disabled={option.value.includes(".svg")}
-      onClick={option.execute}
-    >
-      {option.value}
-    </Combobox.Option>
-  ));
 
   const [smallCardLoading, setSmallCardLoading] = useState(true);
   const [largeCardLoading, setLargeCardLoading] = useState(true);
@@ -236,32 +230,19 @@ const MainContentColumn3 = () => {
                 style={{ display: "none" }}
               />
             </a>
-            <Combobox
-              store={comboboxForSmallCard}
-              onOptionSubmit={(val) => {
-                setSmallCardValue(val);
-                comboboxForSmallCard.closeDropdown();
-              }}
-            >
-              <Combobox.Target>
-                <InputBase
-                  label="Choose what to do with the Small card"
-                  component="button"
-                  type="button"
-                  pointer
-                  rightSection={<Combobox.Chevron />}
-                  rightSectionPointerEvents="none"
-                  onClick={() => comboboxForSmallCard.toggleDropdown()}
-                >
-                  {smallCardValue || (
-                    <Input.Placeholder>Select action</Input.Placeholder>
-                  )}
-                </InputBase>
-              </Combobox.Target>
-              <Combobox.Dropdown>
-                <Combobox.Options>{smallCardComboboxOptions}</Combobox.Options>
-              </Combobox.Dropdown>
-            </Combobox>
+            <Text size="sm" fw="bold" mt="md">
+              Choose what to do with Small card
+            </Text>
+            <CardActionMenu
+              type="small"
+              label="Use Small card"
+              userID={userID}
+              pngLink={smallCardLink}
+              tail={smallTail}
+              imgHeight="100px"
+              iframeHeight="100px"
+              onCopy={copyText}
+            />
           </Box>
           {wantLargeCard && largeCardLink && (
             <Box display="flex" style={{ flexDirection: "column" }}>
@@ -305,53 +286,36 @@ const MainContentColumn3 = () => {
                   style={{ display: "none" }}
                 />
               </a>
-              <Combobox
-                store={comboboxForLargeCard}
-                onOptionSubmit={(val) => {
-                  setLargeCardValue(val);
-                  comboboxForLargeCard.closeDropdown();
-                }}
-              >
-                <Combobox.Target>
-                  <InputBase
-                    label="Choose what to do with the Large card"
-                    component="button"
-                    type="button"
-                    pointer
-                    rightSection={<Combobox.Chevron />}
-                    rightSectionPointerEvents="none"
-                    onClick={() => comboboxForLargeCard.toggleDropdown()}
-                  >
-                    {largeCardValue || (
-                      <Input.Placeholder>Select action</Input.Placeholder>
-                    )}
-                  </InputBase>
-                </Combobox.Target>
-                <Combobox.Dropdown>
-                  <Combobox.Options>
-                    {largeCardComboboxOptions}
-                  </Combobox.Options>
-                </Combobox.Dropdown>
-              </Combobox>
+              <Text size="sm" fw="bold" mt="md">
+                Choose what to do with Large card
+              </Text>
+              <CardActionMenu
+                type="large"
+                label="Use Large card"
+                userID={userID}
+                pngLink={largeCardLink}
+                tail={largeTail}
+                iframeHeight="219.7px"
+                onCopy={copyText}
+              />
               <Text mt="sm" style={{ fontSize: "15px" }}>
                 The size of the iframe is pre-determined to be 300.0 x 219.7
                 (px). You probably will need to change it to fit your needs.
               </Text>
             </Box>
           )}
-          <Text mt="sm" style={{ fontSize: "15px" }}>
-            The first time you generate the card(s), it may take a while for the
+          {/* <Text mt="sm" style={{ fontSize: "15px" }}>
+            The first time you generate the cards, it may take a while for the
             image to load due to initialization. After that, it should load
             instantly!
-          </Text>
+          </Text> */}
         </Box>
       ) : (
         <Box mt="xl">
           <Text>
-            Complete the previous steps correctly and your card(s) will show
-            here!
+            Complete the previous steps correctly and your cards will show here!
           </Text>
-          <Text>It may take a while for the image(s) to load.</Text>
+          <Text>It may take a while for the images to load.</Text>
         </Box>
       )}
     </Table.Td>

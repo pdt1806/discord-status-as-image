@@ -1,278 +1,119 @@
-/* eslint-disable consistent-return */
-import { Box, Group, Image, Stack, Text, Title } from "@mantine/core";
-import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
-
+import { useEffect, useMemo, useState } from "react";
 import { Helmet } from "react-helmet-async";
-import classes from "../../styles/profile.module.css";
+import { useLocation } from "react-router-dom";
 import {
-  formatDate,
-  getBannerImage,
-  setLargeCardTitleSize,
-  setStatusImg,
-  updateStatus,
-} from "../../utils/tools";
-import { ActivityType, MoodType } from "../../utils/types";
-import DiscordAvatar from "../DiscordAvatar";
-import ServerTag from "../ServerTag";
-import ActivityBox from "./ActivityBox";
-import innerClasses from "./index.module.css";
-import MoodBox from "./Mood";
-import { BG1TextColor, notBG1TextColor } from "./utils";
+  buildLargeCardProps,
+  DEFAULT_R2_BUCKET_URL,
+  getUserActivities,
+  LARGE_CARD_WIDTH,
+  LargeCardView,
+  parseLargeCardParams,
+  resolveBannerImageUrl,
+  resolveLargeCardColors,
+} from "../../cards";
+import { R2_BUCKET } from "../../utils/const";
+import { useCardScale, useLiveRefinerUser } from "../useLiveRefinerUser";
 
 const LargeCard = () => {
   const { search } = useLocation();
-  const params = new URLSearchParams(search);
-
-  // these values are from refiner api
-  const [username, setUsername] = useState(params.get("username"));
-  const [displayName, setDisplayName] = useState(params.get("displayName"));
-  const [avatar, setAvatar] = useState(params.get("avatar"));
-  const [avatarDecoration, setAvatarDecoration] = useState(
-    params.get("avatarDecoration"),
-  );
-  const [primaryGuild, setPrimaryGuild] = useState(
-    params.get("primaryGuild")
-      ? JSON.parse(decodeURIComponent(params.get("primaryGuild")!))
-      : null,
-  );
-  const [status, setStatus] = useState(params.get("status"));
-  const [createdDate, setCreatedDate] = useState(params.get("createdDate"));
-  const [bannerImage, setBannerImage] = useState(params.get("bannerImage"));
-  const [statusImage, setStatusImage] = useState(
-    setStatusImg(status || "offline"),
-  );
-  const [accentColor, setAccentColor] = useState(
-    params.get("accentColor") && `#${params.get("accentColor")}`, // for api -> png
+  const params = useMemo(
+    () => parseLargeCardParams(new URLSearchParams(search)),
+    [search],
   );
 
-  // these values are from url params
-  const id = params.get("id");
-  const backgroundColor = params.get("bg") ? `#${params.get("bg")}` : "#111214";
-  const discordLabel = params.get("discordLabel");
-  const bannerColor = params.get("bannerColor")
-    ? `#${params.get("bannerColor")}`
-    : "#212121";
-  const aboutMe = decodeURIComponent(params.get("aboutMe") || "");
-  const pronouns = decodeURIComponent(params.get("pronouns") || "");
-  const bannerID = params.get("bannerID");
-  const [activity, setActivity] = useState<ActivityType | null>(
-    params.get("activityData")
-      ? JSON.parse(decodeURIComponent(params.get("activityData")!))
-      : null,
+  const user = useLiveRefinerUser(params.id, params);
+  const ratio = useCardScale(LARGE_CARD_WIDTH);
+  const [now, setNow] = useState(() => Date.now());
+  const [bannerFailed, setBannerFailed] = useState(false);
+
+  const r2BucketUrl = R2_BUCKET || DEFAULT_R2_BUCKET_URL;
+  const resolvedBannerUrl = useMemo(
+    () => resolveBannerImageUrl(params, user?.banner, r2BucketUrl),
+    [params, user?.banner, r2BucketUrl],
   );
-  const [mood, setMood] = useState<MoodType | null>(
-    params.get("moodData")
-      ? JSON.parse(decodeURIComponent(params.get("moodData")!))
-      : null,
-  );
-
-  const bg1 = params.get("bg1");
-  const bg2 = params.get("bg2");
-
-  let backgroundGradient;
-  let textColor;
-  if (bg1 && bg2) {
-    const colors = BG1TextColor(params);
-    [backgroundGradient, textColor] = colors;
-  } else textColor = notBG1TextColor(backgroundColor);
-
-  const dimmedColor =
-    textColor === "white" ? "rgba(255, 255, 255, 0.75)" : "rgba(0, 0, 0, 0.75)";
-
-  const updateStatusArgs = {
-    id,
-    params,
-    displayUsername: false, // LargeCard displays both
-    setUsername,
-    setDisplayName,
-    setAvatar,
-    setStatus,
-    setAvatarDecoration,
-    setPrimaryGuild,
-    setStatusImage,
-    setCreatedDate,
-    setBannerImage,
-    setAccentColor,
-    setActivity,
-    setMood,
-  };
 
   useEffect(() => {
-    if (params.get("displayName")) return; // request from back-end
+    setBannerFailed(false);
+  }, [resolvedBannerUrl]);
 
-    async function getBanner() {
-      if (!id || !bannerID) return;
-      const banner: string =
-        ((await getBannerImage({ userID: id, bannerID })) as string) || "";
-      setBannerImage(banner);
+  const hasTimedActivity = Boolean(
+    params.activity &&
+      getUserActivities(user).some((act) => Boolean(act.timestamps?.start)),
+  );
+
+  useEffect(() => {
+    if (!hasTimedActivity) return undefined;
+
+    setNow(Date.now());
+    const intervalId = window.setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+
+    return () => window.clearInterval(intervalId);
+  }, [hasTimedActivity]);
+
+  const cardProps = useMemo(() => {
+    if (user) {
+      const built = buildLargeCardProps(user, params, {
+        now,
+        r2BucketUrl,
+      });
+      return {
+        ...built,
+        bannerImage: bannerFailed ? null : built.bannerImage,
+      };
     }
 
-    updateStatus(updateStatusArgs);
-    getBanner();
-  }, []);
-
-  useEffect(() => {
-    if (window.__PLAYWRIGHT_SERVER__) return;
-
-    const intervalID = setInterval(() => {
-      updateStatus(updateStatusArgs);
-    }, 15000);
-
-    return () => clearInterval(intervalID);
-  }, []);
-
-  const titleSize = setLargeCardTitleSize(displayName || "");
-
-  const ratio = window.innerWidth / 807;
-
-  const boxBackgroundColor =
-    textColor === "white"
-      ? backgroundColor || (bg1 && bg2)
-        ? "rgba(0,0,0,0.3)"
-        : "#232528"
-      : backgroundColor || (bg1 && bg2)
-        ? "rgba(255,255,255,0.7)"
-        : "#f5f5f5";
-
-  // expose to playwright
-  useEffect(() => {
-    window.refreshDiscordStatus = () => {
-      return updateStatus(updateStatusArgs);
+    const colors = resolveLargeCardColors(params, null);
+    return {
+      displayName: "",
+      username: "",
+      avatar: null,
+      avatarDecoration: null,
+      status: "offline",
+      createdDate: null,
+      bannerImage: bannerFailed ? null : resolvedBannerUrl,
+      bannerBgColor: colors.bannerBgColor,
+      aboutMe: params.aboutMe,
+      pronouns: params.pronouns,
+      activities: [],
+      mood: null,
+      primaryGuild: null,
+      background: colors.background,
+      textColor: colors.textColor,
+      dimmedColor: colors.dimmedColor,
+      boxBackgroundColor: colors.boxBackgroundColor,
+      cutoutColor: colors.cutoutColor,
+      discordLabel: params.discordLabel,
+      emojiImageUrl: null,
+      now,
     };
-
-    return () => {
-      delete window.refreshDiscordStatus;
-    };
-  }, []);
+  }, [user, params, now, r2BucketUrl, bannerFailed, resolvedBannerUrl]);
 
   return (
     <a
-      href={`https://discord.com/users/${id}`}
+      href={`https://discord.com/users/${params.id ?? ""}`}
       target="_blank"
       rel="noreferrer"
+      style={{ textDecoration: "none", display: "block" }}
     >
       <Helmet>
-        <title>{`${id} - Large - Discord Status as Image`}</title>
+        <title>{`${params.id ?? ""} - Large - Discord Status as Image`}</title>
       </Helmet>
-      <Box
-        id="disi-large-card"
-        className={innerClasses.largeCard}
+      <div
         style={{
-          background: backgroundGradient || backgroundColor,
-          transform: `${ratio < 1 ? `scale(${ratio})` : ""}`,
+          position: "absolute",
+          top: 0,
+          left: 0,
+          transformOrigin: "top left",
+          transform: ratio < 1 ? `scale(${ratio})` : undefined,
         }}
       >
-        {bannerImage ? (
-          <Image
-            src={bannerImage}
-            className={classes.banner}
-            id="banner"
-            onError={() => {
-              setBannerImage(null);
-            }}
-          />
-        ) : (
-          <Box
-            id="banner"
-            style={{ backgroundColor: accentColor ?? bannerColor }}
-            className={classes.banner}
-          />
-        )}
-        <Box
-          style={{
-            transform: "scale(0.8) translate(-47px, -180px)",
-          }}
-          mt={10}
-        >
-          <DiscordAvatar
-            avatar={avatar}
-            statusImage={statusImage}
-            avatarDecoration={avatarDecoration}
-          />
-        </Box>
-        <Box mb={15} className={innerClasses.name}>
-          <Title fw={600} size={titleSize} c={textColor}>
-            {displayName}
-          </Title>
-          <Group gap={0} mt={20}>
-            <Title fw={400} fz="largerContent" c={dimmedColor}>
-              {username}
-            </Title>
-            {pronouns && (
-              <>
-                <Title fw={700} mx={5} fz="largerContent" c={dimmedColor}>
-                  •
-                </Title>
-                <Title fw={400} fz="largerContent" c={dimmedColor}>
-                  {pronouns}
-                </Title>
-              </>
-            )}
-
-            {primaryGuild && (
-              <>
-                <Box w={20} />
-                <ServerTag textColor={textColor} primaryGuild={primaryGuild} />
-              </>
-            )}
-          </Group>
-        </Box>
-        {mood && <MoodBox mood={mood} textColor={textColor} />}
-        {(aboutMe || createdDate) && (
-          <Box
-            className={innerClasses.aboutMeBox}
-            style={{
-              backgroundColor: boxBackgroundColor,
-            }}
-          >
-            <Stack gap="xl">
-              {aboutMe && (
-                <Text
-                  c={textColor}
-                  lineClamp={5}
-                  className={innerClasses.aboutMe}
-                  fz="content"
-                >
-                  {aboutMe}
-                </Text>
-              )}
-              {createdDate && (
-                <Box>
-                  <Title fz="content" c={textColor}>
-                    Member Since
-                  </Title>
-                  <Text c={textColor} lineClamp={4} mt="sm" fz="content">
-                    {formatDate(createdDate)}
-                  </Text>
-                </Box>
-              )}
-            </Stack>
-          </Box>
-        )}
-        {activity &&
-          [
-            "playing",
-            "listening",
-            "streaming",
-            "watching",
-            "competing",
-          ].includes(activity.type) && (
-            <ActivityBox
-              background={boxBackgroundColor}
-              textColor={textColor}
-              activity={activity}
-            />
-          )}
-
-        {discordLabel && (
-          <Image
-            alt="discord-logo"
-            src="/images/discord-label.svg"
-            className={innerClasses.discordLabel}
-          />
-        )}
-      </Box>
+        <LargeCardView
+          {...cardProps}
+          onBannerError={() => setBannerFailed(true)}
+        />
+      </div>
     </a>
   );
 };

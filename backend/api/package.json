@@ -3,19 +3,19 @@
   "module": "src/index.ts",
   "type": "module",
   "scripts": {
-    "dev": "NODE_ENV=development tsx watch src/index.ts",
+    "dev": "NODE_ENV=development bun --watch src/index.ts",
     "start": "NODE_ENV=production bun src/index.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1157.0",
-    "@fontsource/roboto": "^5.3.0",
+    "@fontsource/noto-sans-sc": "^5.3.2",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/cors": "2.8.19",
     "cors": "2.8.6",
     "dotenv": "17.4.2",
     "express": "5.2.1",
     "lru-cache": "11.5.2",
     "nanoid": "^6.0.2",
-    "playwright": "1.62.1",
     "react": "^19.3.1",
     "satori": "^0.63.2"
   },

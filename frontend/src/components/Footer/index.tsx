@@ -9,6 +9,7 @@ const links = [
   {
     link: "https://uptime.bennynguyen.dev/status/discord-status-as-image",
     label: "Status",
+    target: "_blank",
   },
 ];
 
@@ -21,6 +22,7 @@ export default function Footer() {
       key={link.label}
       component={Link}
       to={link.link}
+      target={link.target ?? "_self"}
       lh={1}
       size="sm"
     >

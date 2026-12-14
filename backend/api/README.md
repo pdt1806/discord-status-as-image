@@ -16,20 +16,23 @@ Create an R2 bucket, then create an R2 API token with permission to read and wri
 
 1. Copy `.env.example` in the `api` directory to `.env`.
 2. Set `R2_BUCKET_NAME` to your bucket name, `R2_ACCOUNT_ID` to your Cloudflare account ID, and `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` to the credentials from your R2 API token.
-3. Adjust the frontend URLs or comma-separated CORS origins if needed.
+3. Set `R2_PUBLIC_URL` (defaults to `https://r2.disi.fyi`), `DISI_REFINER_API`, or comma-separated `DISI_CORS_ORIGINS` if needed.
 
 ### 3. Start the Application
 
-The application runs on `localhost:1911`. During development, it uses `http://localhost:5173` as the frontend URL by default. The SVG small-card endpoint is available at `/smallcard_svg/:id`; it returns `image/svg+xml` and uses the Refiner API URL configured by `DISI_REFINER_API`.
+The application runs on `localhost:1911` and renders cards directly via **Satori** (SVG) and **Resvg** (PNG) without a headless browser:
+
+- `GET /smallcard/:id` — Small card as `image/png`
+- `GET /smallcard_svg/:id` — Small card as `image/svg+xml`
+- `GET /largecard/:id` — Large card as `image/png`
+- `GET /largecard_svg/:id` — Large card as `image/svg+xml`
+- `POST /banners` — Upload custom Large card banner to Cloudflare R2
 
 #### Manual Method
 
 ```bash
 # Install dependencies
 bun install
-
-# Install Playwright's browser
-bunx playwright install chromium
 
 # Start the Express backend in development mode
 bun run dev
