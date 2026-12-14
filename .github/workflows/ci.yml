@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck & build
+        working-directory: frontend
+        run: bun run build
+
+  backend-api:
+    name: Backend API Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - name: Install dependencies
+        working-directory: backend/api
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: backend/api
+        run: bunx tsc --noEmit
+
+      - name: Build Docker image
+        run: docker build -f backend/api/Dockerfile -t disi-api:ci .
+
+      - name: Smoke test Satori & Resvg in container
+        run: |
+          docker run --rm disi-api:ci bun -e '
+            import { parseSmallCardParams, parseLargeCardParams } from "../../frontend/src/cards";
+            import { renderSmallCardSvg, renderLargeCardSvg, renderSvgToPng } from "./src/renderers/cards";
+            const user = {
+              id: "458550515614351360",
+              username: "ci",
+              display_name: "CI Check",
+              avatar: null,
+              avatar_decoration: null,
+              status: "online",
+              banner: null,
+              accent_color: "#5865F2",
+              created_at: "06-18-2018",
+              primary_guild: null,
+              mood: null,
+              activity: null,
+              activities: [],
+            };
+            const smallSvg = await renderSmallCardSvg(user, parseSmallCardParams(new URLSearchParams("created=true"), user.id));
+            const smallPng = renderSvgToPng(smallSvg);
+            const largeSvg = await renderLargeCardSvg(user, parseLargeCardParams(new URLSearchParams("created=true"), user.id), "https://r2.disi.fyi");
+            const largePng = renderSvgToPng(largeSvg);
+            if (!smallSvg.includes("<svg") || smallPng.length < 1000) throw new Error("SmallCard smoke test failed");
+            if (!largeSvg.includes("<svg") || largePng.length < 1000) throw new Error("LargeCard smoke test failed");
+            console.log("Smoke test OK:", { smallPng: smallPng.length, largePng: largePng.length });
+          '
+
+  discord-worker:
+    name: Discord Worker (Refiner) Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dependencies & syntax check
+        working-directory: backend/discord_worker
+        run: |
+          uv sync --frozen --no-dev
+          uv run --no-sync python -m py_compile main.py utils.py
+
+      - name: Build Docker image
+        run: docker build -f backend/discord_worker/Dockerfile -t disi-worker:ci backend
