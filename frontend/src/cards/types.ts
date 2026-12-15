@@ -88,8 +88,7 @@ export type RefinerResponse = {
   banner: string | null;
   accent_color: string | null;
   created_at: string;
-  activity: ActivityType | null;
-  activities?: ActivityType[] | null;
+  activity?: ActivityType[] | null;
   mood: MoodType | null;
   primary_guild: PrimaryGuildType | null;
 };

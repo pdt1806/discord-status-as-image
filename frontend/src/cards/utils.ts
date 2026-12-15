@@ -595,11 +595,10 @@ export function resolveBannerImageUrl(
 // ---------------------------------------------------------------------------
 
 export function getUserActivities(
-  user: Pick<RefinerResponse, "activity" | "activities"> | null | undefined,
+  user: Pick<RefinerResponse, "activity"> | null | undefined,
 ): ActivityType[] {
-  if (!user) return [];
-  if (Array.isArray(user.activities)) return user.activities;
-  return user.activity ? [user.activity] : [];
+  if (!user?.activity) return [];
+  return Array.isArray(user.activity) ? user.activity : [user.activity];
 }
 
 export function buildSmallCardProps(

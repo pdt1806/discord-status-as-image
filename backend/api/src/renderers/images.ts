@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { LRUCache } from "lru-cache";
+import { r2PublicUrl } from "../utils/const";
 
 const SUPPORTED_IMAGE_TYPES = new Set([
   "image/png",
@@ -12,13 +13,40 @@ const SUPPORTED_IMAGE_TYPES = new Set([
 ]);
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB safety cap
-const IMAGE_FETCH_TIMEOUT_MS = 3000;
+const IMAGE_FETCH_TIMEOUT_MS = 5000;
 const MAX_REDIRECTS = 3;
+
+const TRUSTED_IMAGE_HOSTS = new Set([
+  "cdn.discordapp.com",
+  "media.discordapp.net",
+  "i.scdn.co",
+  "cdn.jsdelivr.net",
+  "r2.disi.fyi",
+  "r2-dev.disi.fyi",
+]);
+
+try {
+  const r2Host = new URL(r2PublicUrl).hostname.toLowerCase();
+  if (r2Host) TRUSTED_IMAGE_HOSTS.add(r2Host);
+} catch {
+  // ignore invalid R2_PUBLIC_URL
+}
 
 const imageCache = new LRUCache<string, { value: string | null }>({
   max: 250,
   ttl: 1000 * 60 * 5, // 5 minutes
 });
+
+type BunDnsGlobal = {
+  Bun?: {
+    dns?: {
+      lookup: (
+        hostname: string,
+        options?: { family?: 0 | 4 | 6; backend?: "system" | "libc" | "getaddrinfo" | "c-ares" },
+      ) => Promise<Array<{ address: string; family: number }>>;
+    };
+  };
+};
 
 // ---------------------------------------------------------------------------
 // SSRF protection (HTTPS-only, public DNS/IP validation, safe redirect hops)
@@ -26,7 +54,10 @@ const imageCache = new LRUCache<string, { value: string | null }>({
 
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split(".").map((part) => Number(part));
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+  if (
+    parts.length !== 4 ||
+    parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)
+  ) {
     return true;
   }
   const [a, b, c] = parts;
@@ -101,6 +132,18 @@ function isBlockedHostname(hostname: string): boolean {
   return false;
 }
 
+async function resolveHostAddresses(host: string): Promise<string[]> {
+  const bunLookup = (globalThis as BunDnsGlobal).Bun?.dns?.lookup;
+  if (bunLookup) {
+    // Use Linux/macOS system getaddrinfo instead of Bun's c-ares backend,
+    // which can fail against Docker's embedded 127.0.0.11 DNS resolver.
+    const records = await bunLookup(host, { backend: "system" });
+    return records.map((r) => r.address);
+  }
+  const records = await lookup(host, { all: true });
+  return records.map((r) => r.address);
+}
+
 export async function validateExternalImageUrl(
   rawUrl: string,
 ): Promise<URL | null> {
@@ -115,9 +158,14 @@ export async function validateExternalImageUrl(
     return null;
   }
 
-  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (isBlockedHostname(host)) {
     return null;
+  }
+
+  // Known public CDNs (Discord, Spotify, Twemoji, R2) skip DNS pre-lookup
+  if (TRUSTED_IMAGE_HOSTS.has(host)) {
+    return parsed;
   }
 
   if (isIP(host) !== 0) {
@@ -125,13 +173,15 @@ export async function validateExternalImageUrl(
   }
 
   try {
-    const records = await lookup(host, { all: true });
-    if (records.length === 0) return null;
-    if (records.some((record) => isPrivateOrReservedIp(record.address))) {
+    const addresses = await resolveHostAddresses(host);
+    if (addresses.length === 0) return null;
+    if (addresses.some((address) => isPrivateOrReservedIp(address))) {
+      console.warn(`[images] Blocked private IP for host ${host}`);
       return null;
     }
     return parsed;
-  } catch {
+  } catch (error) {
+    console.warn(`[images] DNS lookup failed for ${host}:`, error);
     return null;
   }
 }
@@ -190,14 +240,19 @@ function sniffImageMimeType(buf: Buffer, headerType: string): string | null {
   }
 
   const head = buf.subarray(0, 256).toString("utf8").trimStart();
-  if (head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"))) {
+  if (
+    head.startsWith("<svg") ||
+    (head.startsWith("<?xml") && head.includes("<svg"))
+  ) {
     return "image/svg+xml";
   }
 
   return null;
 }
 
-async function fetchWithSafeRedirects(initialUrl: string): Promise<Response | null> {
+async function fetchWithSafeRedirects(
+  initialUrl: string,
+): Promise<Response | null> {
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -244,6 +299,9 @@ export async function fetchImageAsDataUri(
   try {
     const response = await fetchWithSafeRedirects(normalizedUrl);
     if (!response || !response.ok) {
+      if (response) {
+        console.warn(`[images] HTTP ${response.status} for ${normalizedUrl}`);
+      }
       imageCache.set(normalizedUrl, { value: null }, { ttl: 1000 * 30 });
       return null;
     }
@@ -265,6 +323,9 @@ export async function fetchImageAsDataUri(
       response.headers.get("content-type") ?? "",
     );
     if (!mimeType) {
+      console.warn(
+        `[images] Unsupported MIME (${response.headers.get("content-type")}) for ${normalizedUrl}`,
+      );
       imageCache.set(normalizedUrl, { value: null }, { ttl: 1000 * 60 });
       return null;
     }
@@ -272,7 +333,8 @@ export async function fetchImageAsDataUri(
     const dataUri = `data:${mimeType};base64,${buffer.toString("base64")}`;
     imageCache.set(normalizedUrl, { value: dataUri });
     return dataUri;
-  } catch {
+  } catch (error) {
+    console.warn(`[images] Failed to fetch ${normalizedUrl}:`, error);
     imageCache.set(normalizedUrl, { value: null }, { ttl: 1000 * 15 });
     return null;
   }

@@ -67,8 +67,7 @@ jobs:
               created_at: "06-18-2018",
               primary_guild: null,
               mood: null,
-              activity: null,
-              activities: [],
+              activity: [],
             };
             const smallSvg = await renderSmallCardSvg(user, parseSmallCardParams(new URLSearchParams("created=true"), user.id));
             const smallPng = renderSvgToPng(smallSvg);
